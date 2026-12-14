@@ -1,6 +1,7 @@
 """Log file checker, IPv4 extractor, and geolocation/ISP lookup utility."""
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -24,6 +25,11 @@ def parse_args() -> argparse.Namespace:
         required=True,
         type=Path,
         help="Path to the log file (e.g., /var/log/auth.log).",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output results as a formatted JSON list of objects.",
     )
     return parser.parse_args()
 
@@ -81,12 +87,27 @@ def main() -> int:
         print(f"Error: File not found: {log_path}", file=sys.stderr)
         return 1
 
-    print("File found. Ready to analyze.")
-
     unique_ips = extract_ips(log_path)
-    print(f"Total unique IPv4 addresses found: {len(unique_ips)}\n")
+    sorted_ips = sorted(unique_ips)
 
-    for ip in sorted(unique_ips):
+    if args.json:
+        results = []
+        for ip in sorted_ips:
+            info = get_ip_info(ip)
+            results.append(
+                {
+                    "ip": ip,
+                    "country": info["country"],
+                    "isp": info["isp"],
+                }
+            )
+        print(json.dumps(results, indent=2))
+        return 0
+
+    print("File found. Ready to analyze.")
+    print(f"Total unique IPv4 addresses found: {len(sorted_ips)}\n")
+
+    for ip in sorted_ips:
         info = get_ip_info(ip)
         print(f"IP: {ip:<15} | Country: {info['country']:<20} | ISP: {info['isp']}")
 
