@@ -1,17 +1,23 @@
-"""Log file checker and IPv4 address extractor."""
+"""Log file checker, IPv4 extractor, and geolocation/ISP lookup utility."""
 
 import argparse
 import re
 import sys
 from pathlib import Path
 
+import requests
+
 IPV4_PATTERN = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+IP_API_URL = "http://ip-api.com/json/{ip_address}"
 
 
 def parse_args() -> argparse.Namespace:
     """Parse command-line arguments for the log analyzer."""
     parser = argparse.ArgumentParser(
-        description="Check that a target log file exists and extract unique IPv4 addresses."
+        description=(
+            "Check that a target log file exists, extract unique IPv4 addresses, "
+            "and look up country and ISP information."
+        )
     )
     parser.add_argument(
         "--file",
@@ -35,8 +41,39 @@ def extract_ips(file_path: Path | str) -> set[str]:
     return unique_ips
 
 
+def get_ip_info(ip_address: str) -> dict[str, str]:
+    """Query ip-api.com for an IP address and return its country and ISP."""
+    url = IP_API_URL.format(ip_address=ip_address)
+    try:
+        response = requests.get(url, timeout=5)
+        response.raise_for_status()
+        data = response.json()
+
+        if data.get("status") != "success":
+            reason = data.get("message", "Lookup failed")
+            return {
+                "country": f"Unknown ({reason})",
+                "isp": f"Unknown ({reason})",
+            }
+
+        return {
+            "country": data.get("country") or "Unknown",
+            "isp": data.get("isp") or "Unknown",
+        }
+    except requests.RequestException as exc:
+        return {
+            "country": f"Error ({exc.__class__.__name__})",
+            "isp": f"Error ({exc.__class__.__name__})",
+        }
+    except ValueError:
+        return {
+            "country": "Error (Invalid JSON)",
+            "isp": "Error (Invalid JSON)",
+        }
+
+
 def main() -> int:
-    """Validate the log file path, extract unique IPs, and print results."""
+    """Validate the log file path, extract unique IPs, and display IP details."""
     args = parse_args()
     log_path: Path = args.file
 
@@ -47,9 +84,11 @@ def main() -> int:
     print("File found. Ready to analyze.")
 
     unique_ips = extract_ips(log_path)
-    print(f"Total unique IPv4 addresses found: {len(unique_ips)}")
+    print(f"Total unique IPv4 addresses found: {len(unique_ips)}\n")
+
     for ip in sorted(unique_ips):
-        print(ip)
+        info = get_ip_info(ip)
+        print(f"IP: {ip:<15} | Country: {info['country']:<20} | ISP: {info['isp']}")
 
     return 0
 
